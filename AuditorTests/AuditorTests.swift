@@ -43,6 +43,13 @@ struct RealDeviceTests {
         #expect(device.verifiedBootHash == "083FDB5418AC8FD7738176DAC21FF7EA0E73C868A6497E14383CF3E5AE340B56")
     }
 
+    /// No fixture chain leads to the newest root, the only one with a P-384 key.
+    @Test func everyRootIsSelfSigned() throws {
+        let roots = try AttestationMessage.googleRoots().map(Certificate.init)
+        #expect(roots.count == 5)
+        for root in roots { try root.checkSignature(from: root) }
+    }
+
     @Test func intermediatesMayOnlyExpireAfterPairing() throws {
         let chain = try chain("pixel9", count: 5)
         #expect(throws: VerificationError.self) { try verify(chain, on: "2026-06-01T00:00:00Z") }
