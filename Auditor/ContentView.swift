@@ -9,6 +9,7 @@ struct ContentView: View {
         case failed(title: String, message: String)
     }
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var stage = Stage.start
     @State private var isScanning = false
     @State private var isConfirmingClear = false
@@ -52,6 +53,8 @@ struct ContentView: View {
                 finish(result)
             }
         }
+        // The system keeps sliding the scanner over the whole screen even with Reduce Motion.
+        .transaction(value: isScanning) { if reduceMotion { $0.disablesAnimations = true } }
         .alert("Clear Auditor pairings?", isPresented: $isConfirmingClear) {
             Button("Clear", role: .destructive) { attempt("Error clearing the pairings") { try Auditor.live().clearPairings() } }
             Button("Cancel", role: .cancel) {}
@@ -107,7 +110,7 @@ private struct StartView: View {
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity)
         }
-        .safeAreaInset(edge: .bottom) { PrimaryButton(title: "Verify a device", action: start) }
+        .safeAreaBar(edge: .bottom) { PrimaryButton(title: "Verify a device", action: start) }
     }
 }
 
@@ -118,15 +121,13 @@ private struct ChallengeView: View {
     var body: some View {
         ViewThatFits(in: .vertical) {
             VStack(spacing: 24) { code.frame(minHeight: 260); instructions }
-            // Last, so that the code always fits. Large text scrolls instead.
-            HStack(spacing: 24) {
-                code
-                ScrollView { instructions }.defaultScrollAnchor(.center, for: .alignment)
-            }
+            // Large text scrolls, so that the code always fits. Beside the code only where it is not tall enough.
+            VStack(spacing: 24) { code; scrollingInstructions.frame(idealHeight: 100) }
+            HStack(spacing: 24) { code; scrollingInstructions }
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .safeAreaInset(edge: .bottom) { PrimaryButton(title: "Scan the other device's QR code", action: scan) }
+        .safeAreaBar(edge: .bottom) { PrimaryButton(title: "Scan the other device's QR code", action: scan) }
     }
 
     @ViewBuilder private var code: some View {
@@ -145,6 +146,10 @@ private struct ChallengeView: View {
         } else {
             ContentUnavailableView("Failed to create the QR code", systemImage: "qrcode")
         }
+    }
+
+    private var scrollingInstructions: some View {
+        ScrollView { instructions }.defaultScrollAnchor(.center, for: .alignment)
     }
 
     private var instructions: some View {
@@ -188,7 +193,8 @@ private struct RowView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(row.label).font(.caption).foregroundStyle(.secondary)
+            // Unlike .secondary in a list, this color follows Increase Contrast.
+            Text(row.label).font(.caption).foregroundStyle(Color.secondary)
             Text(row.value).textSelection(.enabled)
         }
         .accessibilityElement(children: .combine)
@@ -203,7 +209,7 @@ private struct PairedDevicesView: View {
             if !devices.isEmpty {
                 Section {
                     Text("This is what each device proved when it was last verified. It may have changed since. Verify it again to find out.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                 }
             }
             ForEach(devices) { device in
@@ -243,9 +249,13 @@ private struct PrimaryButton: View {
     let title: LocalizedStringKey
     let action: () -> Void
 
+    @Environment(\.colorSchemeContrast) private var contrast
+
     var body: some View {
         Button(action: action) { Text(title).frame(maxWidth: .infinity) }
             .buttonStyle(.borderedProminent)
+            // In dark mode, Increase Contrast makes the default tint too light for the white title.
+            .tint(contrast == .increased ? Color(red: 0, green: 0.38, blue: 0.82) : nil)
             .controlSize(.large)
             .frame(maxWidth: 480)
             .padding()
