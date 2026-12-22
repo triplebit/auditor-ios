@@ -1,11 +1,25 @@
 import Foundation
 import zlib
 
-/// The message the Auditee shows as a QR code. The layout is documented in Auditor's
-/// AttestationProtocol.java.
+/// The message the Auditee shows as a QR code. Integers are big-endian.
+///
+///     protocol version                      1 byte
+///     length of the compressed chain        2 bytes
+///     certificate chain, compressed         for each certificate: length (2 bytes), certificate
+///     fingerprint                           32 bytes
+///     flags                                 4 bytes, see `OSState.Flags`
+///     auto reboot timeout in seconds        4 bytes
+///     USB-C port security mode              1 byte
+///     user count                            1 byte
+///     OEM unlocking allowed                 1 byte
+///     signature of everything above         the rest
+///
+/// Upstream: `verifySerialized` and `decodeChain`, with the layout in a comment above
+/// `PROTOCOL_VERSION`.
 struct AttestationMessage {
     static let protocolVersion: UInt8 = 7
     private static let minimumProtocolVersion: UInt8 = 6
+    /// In bytes, after decompression. Upstream: `MAX_ENCODED_CHAIN_LENGTH`.
     private static let maximumChainLength = 5000
 
     let chain: [Certificate]
@@ -89,6 +103,7 @@ struct AttestationMessage {
 
 /// Settings reported by the OS, which is itself verified but could have been exploited since boot.
 struct OSState: Codable {
+    /// Upstream: `OS_ENFORCED_FLAGS_*`. Bits 6 and 8 are obsolete there, and other bits are ignored.
     struct Flags: OptionSet, Codable {
         let rawValue: UInt32
         static let userProfileSecure = Flags(rawValue: 1 << 0)
@@ -101,8 +116,8 @@ struct OSState: Codable {
         static let systemUser = Flags(rawValue: 1 << 9)
     }
 
-    // The values below are -1 when the OS does not report them and -2 when it reported nonsense.
     let flags: Flags
+    // The values below are -1 when the OS does not report them and -2 when it reported nonsense.
     let autoRebootSeconds: Int32
     let portSecurityMode: Int8
     let userCount: Int8

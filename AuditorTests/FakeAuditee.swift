@@ -14,6 +14,8 @@ struct FakeAuditee {
         var challenge: Data?
         var package = "app.attestation.auditor"
         var appVersion = 90
+        var packageCount = 1
+        var signerCount = 1
         var signer = "990E04F0864B19F14F84E0E432F7A393F297AB105A22C1E1B10B442A4A62C42C"
         var purposes = [2, 3]
         var origin = 0
@@ -28,8 +30,10 @@ struct FakeAuditee {
         var bootPatchLevel = 20251105
 
         func encoded(challenge: Data) -> Data {
-            let packages = DER.set(DER.sequence(DER.octets(Data(package.utf8)), DER.integer(appVersion)))
-            let digests = DER.set(signer.isEmpty ? Data() : DER.octets(Data(hex: signer)))
+            let packageInfo = DER.sequence(DER.octets(Data(package.utf8)), DER.integer(appVersion))
+            let packages = DER.set(Data([Data](repeating: packageInfo, count: packageCount).joined()))
+            let digest = signer.isEmpty ? Data() : DER.octets(Data(hex: signer))
+            let digests = DER.set(Data([Data](repeating: digest, count: signerCount).joined()))
             let rootOfTrust = DER.sequence(
                 DER.octets(Data(hex: bootKey)), DER.tlv([0x01], Data([isLocked ? 0xFF : 0])),
                 DER.integer(bootState, tag: 0x0A), DER.octets(bootHash))
@@ -122,7 +126,7 @@ struct FakeAuditee {
 
     static func certificate(
         for key: P256.Signing.PrivateKey, signedBy issuer: P256.Signing.PrivateKey,
-        notAfter: Date = now + 1_000_000, attestation: Data? = nil
+        notAfter: Date = now + 1_000_000, attestation: Data? = nil, attestationCount: Int = 1
     ) -> Data {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -130,7 +134,8 @@ struct FakeAuditee {
         formatter.dateFormat = "yyyyMMddHHmmss'Z'"
         let algorithm = DER.sequence(DER.tlv([0x06], Data([0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x04, 0x03, 0x02])))
         let extensions = attestation.map {
-            DER.explicit(3, DER.sequence(DER.sequence(DER.tlv([0x06], Data(KeyDescription.oid)), DER.octets($0))))
+            let value = DER.sequence(DER.tlv([0x06], Data(KeyDescription.oid)), DER.octets($0))
+            return DER.explicit(3, DER.sequence(Data([Data](repeating: value, count: attestationCount).joined())))
         }
         let tbs = DER.sequence(
             DER.explicit(0, DER.integer(2)), DER.integer(1), algorithm, DER.sequence(),
@@ -173,7 +178,7 @@ enum DER {
     static func set(_ content: Data) -> Data { tlv([0x31], content) }
     static func octets(_ content: Data) -> Data { tlv([0x04], content) }
     static func integer(_ value: Int, tag: UInt8 = 0x02) -> Data {
-        var bytes = Array(withUnsafeBytes(of: value.bigEndian) { $0 }.drop { $0 == 0 })
+        var bytes = Array(FakeAuditee.bigEndian(value).drop { $0 == 0 })
         if bytes.first ?? 0x80 >= 0x80 { bytes.insert(0, at: 0) }
         return tlv([tag], Data(bytes))
     }

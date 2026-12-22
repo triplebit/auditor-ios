@@ -23,7 +23,8 @@ enum QRCode {
         return CIContext().createCGImage(code.composited(over: CIImage(color: .white).cropped(to: frame)), from: frame)
     }
 
-    /// Reads the bytes of the first byte mode segment.
+    /// Reads the bytes of the first byte mode segment. Throws for a code without one. The scanner then
+    /// keeps looking, so the user does not see these errors.
     static func bytes(in descriptor: CIQRCodeDescriptor) throws -> Data {
         var bits = BitReader(data: descriptor.errorCorrectedPayload)
         while true {

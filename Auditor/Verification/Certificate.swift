@@ -79,8 +79,11 @@ struct Certificate {
     private static func signatureAlgorithm(_ value: DERValue) throws -> SecKeyAlgorithm {
         var fields = try value.reader(.sequence)
         switch Array(try fields.next(.objectIdentifier).content) {
+        // 1.2.840.113549.1.1.11, sha256WithRSAEncryption
         case [0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0B]: return .rsaSignatureMessagePKCS1v15SHA256
+        // 1.2.840.10045.4.3.2, ecdsa-with-SHA256
         case [0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x04, 0x03, 0x02]: return .ecdsaSignatureMessageX962SHA256
+        // 1.2.840.10045.4.3.3, ecdsa-with-SHA384
         case [0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x04, 0x03, 0x03]: return .ecdsaSignatureMessageX962SHA384
         default: throw VerificationError("unsupported certificate signature algorithm")
         }
@@ -91,12 +94,12 @@ struct Certificate {
         var algorithm = try fields.next(.sequence).reader(.sequence)
         let type: CFString
         switch Array(try algorithm.next(.objectIdentifier).content) {
-        case [0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01]:
+        case [0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01]: // 1.2.840.113549.1.1.1, rsaEncryption
             type = kSecAttrKeyTypeRSA
-        case [0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01]:
+        case [0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01]: // 1.2.840.10045.2.1, ecPublicKey
             let curve = Array(try algorithm.next(.objectIdentifier).content)
-            guard curve == [0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07] // P-256
-                || curve == [0x2B, 0x81, 0x04, 0x00, 0x22] // P-384
+            guard curve == [0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07] // 1.2.840.10045.3.1.7, P-256
+                || curve == [0x2B, 0x81, 0x04, 0x00, 0x22] // 1.3.132.0.34, P-384
             else { throw VerificationError("unsupported certificate curve") }
             type = kSecAttrKeyTypeECSECPrimeRandom
         default:

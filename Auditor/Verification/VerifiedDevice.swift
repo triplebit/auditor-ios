@@ -2,15 +2,23 @@ import Foundation
 
 /// A device whose attestation passed every check that does not depend on an earlier pairing.
 ///
-/// Follows `verifyStateless` in the Android Auditor. Every pairing made by this app must use
-/// StrongBox and a pairing-specific attest key, so the allowances Auditor keeps for older
-/// pairings (TEE keys and chains without an attest key) are left out.
+/// The signature of the message is not checked here, but in `Auditor.verify`.
+///
+/// Upstream: `verifyStateless`. Every pairing made by this app must use StrongBox and a
+/// pairing-specific attest key, so the allowances Auditor keeps for older pairings (TEE keys and
+/// chains without an attest key) are left out. README.md lists the checks that have no counterpart
+/// here, and why.
 struct VerifiedDevice {
-    enum AppVariant: Int, Codable { case release, play }
+    /// Upstream: `AUDITOR_APP_VARIANT_*`.
+    enum AppVariant: Int, Codable { case release = 0, play = 1 }
 
+    // Upstream: `AUDITOR_APP_MINIMUM_VERSION`, `OS_VERSION_MINIMUM` and `*_PATCH_LEVEL_MINIMUM`.
     static let minimumAppVersion = 89
+    /// Android 14.0.0, two digits for each part.
     static let minimumOSVersion = 140000
+    /// May 2025.
     static let minimumOSPatchLevel = 202505
+    /// 5 May 2025.
     static let minimumVendorPatchLevel = 20250505
     static let minimumBootPatchLevel = 20250505
 
@@ -102,7 +110,10 @@ struct VerifiedDevice {
     }
 
     /// Remotely provisioned intermediates only live for weeks. They have to be current when pairing,
-    /// but not afterwards because the pairing pins them.
+    /// but not afterwards because the pairing pins them. The first certificate is new every time, so
+    /// it always has to be current.
+    ///
+    /// Upstream: `verifyCertificateSignatures`.
     private static func checkSignatures(_ chain: [Certificate], isPaired: Bool, now: Date) throws {
         for (index, (certificate, issuer)) in zip(chain, chain.dropFirst()).enumerated() {
             if index == 0 || !isPaired { try certificate.checkValidity(at: now) }
@@ -123,6 +134,7 @@ struct VerifiedDevice {
             throw VerificationError("invalid number of Auditor app signing keys: \(id.signatureDigests.count)")
         }
         let variant: AppVariant
+        // SHA-256 of the certificate the app is signed with. Upstream: `AUDITOR_APP_SIGNATURE_DIGEST_*`.
         let expectedDigest: String
         switch id.packages[0].name {
         case "app.attestation.auditor":

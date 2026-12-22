@@ -4,7 +4,8 @@ import Foundation
 import Testing
 @testable import Auditor
 
-/// Certificates that upstream collected from real devices.
+/// Certificates that upstream collected from real devices: `samples/4/0_cert-*.der.x509` (Pixel 7a) and
+/// `samples/5/0_cert_*.der` (Pixel 9) in its repository.
 struct RealDeviceTests {
     private final class BundleToken {}
 
@@ -179,6 +180,17 @@ struct ProtocolTests {
         #expect(try !run().isStrong)
     }
 
+    @Test mutating func rejectsMessagesItCannotInterpret() {
+        // The dictionary for version 7 is also used for later ones.
+        auditee.protocolVersion = 8
+        expectFailure("invalid protocol version: 8")
+        auditee.protocolVersion = 5
+        expectFailure("Auditee protocol version too old: 5")
+        auditee.protocolVersion = 7
+        auditee.flags |= 1 << 7 // an administrator that is not a system app, but no administrator
+        expectFailure("invalid device administrator state")
+    }
+
     @Test mutating func challengeMessageMatchesWhatAndroidExpects() throws {
         let first = try auditor.challengeMessage(), second = try auditor.challengeMessage()
         #expect(first.count == 65)
@@ -228,10 +240,14 @@ struct ProtocolTests {
             ("signing key", edit { $0.signer = String(repeating: "AB", count: 32) }),
             ("signing key", edit { $0.package = "app.attestation.auditor.play" }),
             ("full reboot", edit { $0.signer = "" }),
+            ("invalid number of attestation packages: 2", edit { $0.packageCount = 2 }),
+            ("invalid number of Auditor app signing keys: 2", edit { $0.signerCount = 2 }),
+            ("invalid security level", edit { $0.securityLevel = 3 }),
             ("Auditor app is too old", edit { $0.appVersion = 88 }),
             ("not locked", edit { $0.isLocked = false }),
             ("verified boot state", edit { $0.bootState = 2 }),
             ("verified boot state", edit { $0.bootState = 3 }),
+            ("invalid verified boot state", edit { $0.bootState = 4 }),
             // A GrapheneOS key must not pass as a stock device.
             ("invalid verified boot key", edit { $0.bootState = 0 }),
             ("invalid verified boot key", edit { $0.bootKey = String(repeating: "00", count: 32) }),
@@ -321,6 +337,14 @@ struct ProtocolTests {
         auditee.intermediateHasAttestation = false
         auditee.intermediateExpiry = now - 1
         expectFailure("certificate expired")
+        auditee = auditee.unpaired()
+        expectFailure("certificate is not valid until", at: Date(timeIntervalSince1970: -1))
+        auditee = auditee.unpaired()
+        expectFailure("duplicate attestation extension") {
+            $0[0] = FakeAuditee.certificate(
+                for: .init(), signedBy: .init(),
+                attestation: FakeAuditee.Attestation().encoded(challenge: Data()), attestationCount: 2)
+        }
     }
 
     @Test mutating func rejectsWrongOuterSignature() throws {
@@ -345,8 +369,23 @@ struct ProtocolTests {
         expectFailure("certificate chain mismatch") { [auditee] in
             $0[2] = FakeAuditee.certificate(for: auditee.intermediateKey, signedBy: auditee.rootKey)
         }
+        // Also leads to the same root, which is there twice.
+        expectFailure("certificate chain length mismatch") { $0.append($0[3]) }
         try auditor.clearPairings()
         expectFailure("Pairing data for this Auditee is missing")
+    }
+
+    @Test mutating func rejectsPairingWithTheWrongPersistentKey() throws {
+        try run()
+        var store = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: auditor.storeURL)) as? [String: Any])
+        var pairings = try #require(store["pairings"] as? [String: [String: Any]])
+        let identity = try #require(pairings.keys.first)
+        var certificates = try #require(pairings[identity]?["certificates"] as? [String])
+        certificates[0] = certificates[1]
+        pairings[identity]?["certificates"] = certificates
+        store["pairings"] = pairings
+        try JSONSerialization.data(withJSONObject: store).write(to: auditor.storeURL)
+        expectFailure("corrupt Auditor pinning data")
     }
 
     @Test mutating func reportsChangesSinceLastVerification() throws {
@@ -423,6 +462,62 @@ struct ProtocolTests {
     }
 }
 
+struct DERTests {
+    @Test(arguments: [
+        ([0x02, 0x01, 0x00], 0),
+        ([0x0A, 0x01, 0x02], 2), // ENUMERATED
+        ([0x02, 0x02, 0x00, 0x80], 128),
+        ([0x02, 0x04, 0x7F, 0xFF, 0xFF, 0xFF], Int(Int32.max)),
+    ] as [([UInt8], Int)])
+    func acceptsInteger(bytes: [UInt8], value: Int) throws {
+        #expect(try DERReader.single(bytes[...]).integer() == value)
+    }
+
+    @Test(arguments: [
+        [0x02, 0x00], // empty
+        [0x02, 0x01, 0x80], // negative
+        [0x02, 0x02, 0x00, 0x7F], // padded
+        [0x02, 0x05, 0x00, 0x80, 0x00, 0x00, 0x00], // 2^31
+        [0x02, 0x09, 0x01, 0, 0, 0, 0, 0, 0, 0, 0], // would overflow
+        [0x04, 0x01, 0x00], // OCTET STRING
+    ] as [[UInt8]])
+    func rejectsInteger(bytes: [UInt8]) throws {
+        let value = try DERReader.single(bytes[...])
+        #expect(throws: VerificationError.self) { try value.integer() }
+    }
+
+    @Test func booleanIsStrict() throws {
+        #expect(try DERReader.single([0x01, 0x01, 0xFF]).boolean())
+        #expect(try !DERReader.single([0x01, 0x01, 0x00]).boolean())
+        for bytes: ArraySlice<UInt8> in [[0x01, 0x01, 0x01], [0x01, 0x00], [0x02, 0x01, 0x00]] {
+            let value = try DERReader.single(bytes)
+            #expect(throws: VerificationError.self) { try value.boolean() }
+        }
+    }
+
+    @Test func readsLongForms() throws {
+        let long = try DERReader.single([0x04, 0x81, 0x80] + ArraySlice(repeating: 7, count: 0x80))
+        #expect(long.content.count == 0x80)
+        #expect(try DERReader.single([0xBF, 0x85, 0x40, 0x00]).tag == .explicit(704))
+    }
+
+    @Test(arguments: [
+        [], [0x04], [0x04, 0x02, 0x05], // truncated
+        [0x04, 0x01, 0x05, 0x00], // trailing data
+        [0x04, 0x80, 0x00, 0x00], // indefinite length
+        [0x04, 0x81, 0x01, 0x05], // length that fits the short form
+        [0x04, 0x82, 0x00, 0x80] + [UInt8](repeating: 0, count: 0x80), // padded length
+        [0x04, 0x85, 0x01, 0x00, 0x00, 0x00, 0x00], // length of more than 4 bytes
+        [0xBF, 0x1E, 0x00], // tag number that fits the short form
+        [0xBF, 0x80, 0x1F, 0x00], // padded tag number
+        [0xBF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F, 0x00], // tag number that is too large
+        [0x41, 0x00], // application class
+    ] as [[UInt8]])
+    func rejectsMalformed(bytes: [UInt8]) {
+        #expect(throws: VerificationError.self) { try DERReader.single(bytes[...]) }
+    }
+}
+
 struct QRCodeTests {
     private func scan(_ image: CGImage) throws -> CIQRCodeDescriptor {
         let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
@@ -438,6 +533,16 @@ struct QRCodeTests {
             let descriptor = try scan(#require(QRCode.image(challengeMessage: message)))
             #expect(try QRCode.bytes(in: descriptor) == message)
         }
+    }
+
+    @Test func recognizesAnotherAuditorsChallenge() throws {
+        let auditor = Auditor(
+            storeURL: URL.temporaryDirectory.appending(path: UUID().uuidString).appending(path: "pairings.json"), roots: [])
+        let challenge = try auditor.challengeMessage()
+        #expect(Auditor.isChallengeMessage(challenge))
+        #expect(!Auditor.isChallengeMessage(challenge + [0]))
+        #expect(!Auditor.isChallengeMessage(challenge.dropLast()))
+        #expect(!Auditor.isChallengeMessage(Data("https://example.com/".utf8) + Data(repeating: 0x61, count: 45)))
     }
 
     /// Laid out like ZXing does for the Android app: ECI header, byte mode, 16 bit length.

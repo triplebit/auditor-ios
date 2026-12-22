@@ -3,6 +3,9 @@ import Foundation
 
 /// Verifies attestations from the Android Auditor app and remembers the devices it paired with.
 struct Auditor {
+    /// Protocol version (1 byte), challenge index (32 bytes), random challenge (32 bytes).
+    static let challengeMessageLength = 1 + 32 + 32
+
     private struct Store: Codable {
         /// Tells the Auditee which of its pairings belongs to this Auditor.
         var challengeIndex = Auditor.randomToken()
@@ -45,43 +48,57 @@ struct Auditor {
     }
 
     /// The bytes to show the Auditee. Make a new one for every verification.
+    ///
+    /// Upstream: `getChallengeMessage`.
     func challengeMessage() throws -> Data {
         let store = try load()
         try save(store)
         return Data([AttestationMessage.protocolVersion]) + store.challengeIndex + Self.randomToken()
     }
 
+    /// Whether scanned bytes are another Auditor's challenge instead of an Auditee's answer.
+    static func isChallengeMessage(_ data: Data) -> Bool {
+        // Text of the same length, like a link on a sticker, does not start with a control character.
+        data.count == challengeMessageLength && data.first! < 0x20
+    }
+
     /// Verifies the Auditee's answer to `challengeMessage`, then records or updates the pairing.
+    /// Nothing is recorded unless every check passes.
+    ///
+    /// Upstream: `verify`.
     func verify(_ message: Data, challengeMessage: Data, now: Date = .now) throws -> Report {
         let message = try AttestationMessage(message)
         guard let first = message.chain.first else { throw VerificationError("empty certificate chain") }
-        // A new pairing is attested by its own persistent key. Later ones attest a fresh key and
-        // use the persistent one to sign.
-        let isPaired = Data(SHA256.hash(data: first.encoded)) != message.fingerprint
+        // The fingerprint names the pairing's persistent key, which signs every message. The first
+        // certificate is for that key when pairing, and for a fresh key afterwards. The message alone
+        // decides which of the two it claims to be, so a claimed pairing has to be on record here and
+        // `check` has to prove it.
+        let claimsPairing = Data(SHA256.hash(data: first.encoded)) != message.fingerprint
         let identity = message.fingerprint.hex
 
         var store = try load()
         guard store.challengeIndex == challengeMessage.dropFirst().prefix(32) else {
             throw VerificationError("The Auditor pairings were cleared during this verification. Start again.")
         }
-        let pairing = store.pairings[identity]
-        if isPaired && pairing == nil {
+        let pairing = claimsPairing ? store.pairings[identity] : nil
+        if claimsPairing && pairing == nil {
             throw VerificationError("Pairing data for this Auditee is missing. Cannot perform paired attestation.\n\nEither the initial pairing was incomplete or the device is compromised.\n\nIf the initial pairing was simply not completed, clear the pairing data on either the Auditee or the Auditor via the menu and try again.")
         }
 
         let device = try VerifiedDevice(
-            chain: message.chain, challenge: challengeMessage.suffix(32), isPaired: isPaired, roots: roots, now: now)
+            chain: message.chain, challenge: challengeMessage.suffix(32), isPaired: pairing != nil, roots: roots, now: now)
 
-        if isPaired, var pairing {
+        if let pairing {
             try Self.check(message, device, against: pairing)
-            pairing.osVersion = device.osVersion
-            pairing.osPatchLevel = device.osPatchLevel
-            pairing.vendorPatchLevel = device.vendorPatchLevel
-            pairing.bootPatchLevel = device.bootPatchLevel
-            pairing.appVersion = device.appVersion
-            pairing.osState = message.osState
-            pairing.lastVerified = now
-            store.pairings[identity] = pairing
+            var updated = pairing
+            updated.osVersion = device.osVersion
+            updated.osPatchLevel = device.osPatchLevel
+            updated.vendorPatchLevel = device.vendorPatchLevel
+            updated.bootPatchLevel = device.bootPatchLevel
+            updated.appVersion = device.appVersion
+            updated.osState = message.osState
+            updated.lastVerified = now
+            store.pairings[identity] = updated
         } else {
             try Self.checkSignature(of: message, from: first)
             store.pairings[identity] = Pairing(
@@ -93,9 +110,10 @@ struct Auditor {
         }
         try save(store)
 
+        // Like upstream, the history shows the pairing as it was before this verification.
         return Report(
             identity: identity, device: device, osState: message.osState,
-            history: isPaired ? pairing.map { ($0.firstVerified, $0.lastVerified, $0.stateRows) } : nil)
+            history: pairing.map { ($0.firstVerified, $0.lastVerified, $0.stateRows) })
     }
 
     /// The pairings, most recently verified first.
@@ -113,12 +131,14 @@ struct Auditor {
         }
     }
 
+    /// Upstream: `clearAuditor`.
     func clearPairings() throws {
         do {
             try FileManager.default.removeItem(at: storeURL)
         } catch CocoaError.fileNoSuchFile {}
     }
 
+    /// Proves that the message comes from the paired device, and that it was not downgraded.
     private static func check(
         _ message: AttestationMessage, _ device: VerifiedDevice, against pairing: Pairing
     ) throws {

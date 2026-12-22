@@ -94,9 +94,13 @@ private final class CameraPreview: UIView, @preconcurrency AVCaptureMetadataOutp
         _ output: AVCaptureMetadataOutput, didOutput objects: [AVMetadataObject], from connection: AVCaptureConnection
     ) {
         for case let code as AVMetadataMachineReadableCodeObject in objects {
-            // Skip codes that cannot be an attestation, like a sticker that passes through the frame.
             guard let descriptor = code.descriptor as? CIQRCodeDescriptor,
-                  let bytes = try? QRCode.bytes(in: descriptor), bytes.count > 65 else { continue }
+                  let bytes = try? QRCode.bytes(in: descriptor) else { continue }
+            if Auditor.isChallengeMessage(bytes) {
+                return finish(.failure(VerificationError("The other device is showing the QR code of an Auditor. Go back in its Auditor app, choose Auditee, and start again.")))
+            }
+            // Skip codes that are too short to be an attestation, like a sticker that passes through the frame.
+            guard bytes.count > Auditor.challengeMessageLength else { continue }
             return finish(.success(bytes))
         }
     }

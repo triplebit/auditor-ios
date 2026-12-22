@@ -1,6 +1,8 @@
 import Foundation
 
-/// A successful verification, laid out like the Android Auditor's result screen.
+/// A successful verification, with the sections and wording of the Android Auditor's result screen.
+///
+/// Upstream: `appendVerifiedInformation` and the end of `verify`, with the text in `strings.xml`.
 struct Report {
     struct Section: Identifiable {
         let title: String

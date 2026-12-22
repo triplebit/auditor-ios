@@ -6,7 +6,7 @@ struct ContentView: View {
         case start
         case challenge(Data)
         case verified(Report)
-        case failed(String)
+        case failed(title: String, message: String)
     }
 
     @State private var stage = Stage.start
@@ -21,7 +21,7 @@ struct ContentView: View {
                 case .start: StartView(start: start)
                 case .challenge(let message): ChallengeView(message: message) { isScanning = true }
                 case .verified(let report): ReportView(report: report)
-                case .failed(let message): FailureView(message: message)
+                case .failed(let title, let message): FailureView(title: title, message: message)
                 }
             }
             .navigationTitle("Auditor")
@@ -32,7 +32,7 @@ struct ContentView: View {
                     ToolbarItem(placement: .primaryAction) {
                         Menu("More", systemImage: "ellipsis") {
                             Button("Paired devices") {
-                                attempt { pairedDevices = try Auditor.live().pairedDevices() }
+                                attempt("Error reading the paired devices") { pairedDevices = try Auditor.live().pairedDevices() }
                             }
                             Link("Help", destination: URL(string: "https://www.triplebit.org/projects/auditor-ios/#verifying-a-device")!)
                             Link("Privacy policy", destination: URL(string: "https://www.triplebit.org/projects/auditor-ios/privacy/")!)
@@ -53,7 +53,7 @@ struct ContentView: View {
             }
         }
         .alert("Clear Auditor pairings?", isPresented: $isConfirmingClear) {
-            Button("Clear", role: .destructive) { attempt { try Auditor.live().clearPairings() } }
+            Button("Clear", role: .destructive) { attempt("Error clearing the pairings") { try Auditor.live().clearPairings() } }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This device will forget every device it has verified. They will have to be paired again.")
@@ -68,19 +68,19 @@ struct ContentView: View {
                 isScanning = true
                 return
             }
-            attempt { stage = .challenge(try Auditor.live().challengeMessage()) }
+            attempt("Error starting the verification") { stage = .challenge(try Auditor.live().challengeMessage()) }
         }
     }
 
     private func finish(_ scan: Result<Data, Error>) {
         guard case .challenge(let challengeMessage) = stage else { return }
-        attempt {
+        attempt("Error encountered verifying attestation") {
             stage = .verified(try Auditor.live().verify(scan.get(), challengeMessage: challengeMessage))
         }
     }
 
-    private func attempt(_ action: () throws -> Void) {
-        do { try action() } catch { stage = .failed(error.localizedDescription) }
+    private func attempt(_ failureTitle: String, _ action: () throws -> Void) {
+        do { try action() } catch { stage = .failed(title: failureTitle, message: error.localizedDescription) }
     }
 }
 
@@ -224,12 +224,13 @@ private struct PairedDevicesView: View {
 }
 
 private struct FailureView: View {
+    let title: String
     let message: String
 
     var body: some View {
         List {
             Section {
-                Label("Error encountered verifying attestation", systemImage: "xmark.shield.fill")
+                Label(title, systemImage: "xmark.shield.fill")
                     .font(.headline)
                     .foregroundStyle(.red)
                 Text(message).textSelection(.enabled)
