@@ -34,7 +34,7 @@ struct ContentView: View {
                             Button("Paired devices") {
                                 attempt { pairedDevices = try Auditor.live().pairedDevices() }
                             }
-                            Link("Help", destination: URL(string: "https://attestation.app/tutorial")!)
+                            Link("Help", destination: URL(string: "https://www.triplebit.org/projects/auditor-ios/#verifying-a-device")!)
                             Link("Privacy policy", destination: URL(string: "https://www.triplebit.org/projects/auditor-ios/privacy/")!)
                             Button("Clear Auditor pairings", role: .destructive) { isConfirmingClear = true }
                         }
