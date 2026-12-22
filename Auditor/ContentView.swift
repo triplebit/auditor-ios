@@ -1,0 +1,205 @@
+import AVFoundation
+import SwiftUI
+
+struct ContentView: View {
+    private enum Stage {
+        case start
+        case challenge(Data)
+        case verified(Report)
+        case failed(String)
+    }
+
+    @State private var stage = Stage.start
+    @State private var isScanning = false
+    @State private var isConfirmingClear = false
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                switch stage {
+                case .start: StartView(start: start)
+                case .challenge(let message): ChallengeView(message: message) { isScanning = true }
+                case .verified(let report): ReportView(report: report)
+                case .failed(let message): FailureView(message: message)
+                }
+            }
+            .navigationTitle("Auditor")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if case .start = stage {
+                    ToolbarItem(placement: .primaryAction) {
+                        Menu("More", systemImage: "ellipsis") {
+                            Link("Help", destination: URL(string: "https://attestation.app/tutorial")!)
+                            Button("Clear Auditor pairings", role: .destructive) { isConfirmingClear = true }
+                        }
+                    }
+                } else {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close", systemImage: "xmark") { stage = .start }
+                    }
+                }
+            }
+        }
+        .fullScreenCover(isPresented: $isScanning) {
+            ScannerView { result in
+                isScanning = false
+                finish(result)
+            }
+        }
+        .alert("Clear Auditor pairings?", isPresented: $isConfirmingClear) {
+            Button("Clear", role: .destructive) { attempt { try Auditor.live().clearPairings() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This device will forget every device it has verified. They will have to be paired again.")
+        }
+    }
+
+    private func start() {
+        Task {
+            // The other device pairs as soon as it scans the challenge, so make sure beforehand that
+            // its answer can be scanned. The scanner explains what to do when access is denied.
+            guard await AVCaptureDevice.requestAccess(for: .video) else {
+                isScanning = true
+                return
+            }
+            attempt { stage = .challenge(try Auditor.live().challengeMessage()) }
+        }
+    }
+
+    private func finish(_ scan: Result<Data, Error>) {
+        guard case .challenge(let challengeMessage) = stage else { return }
+        attempt {
+            stage = .verified(try Auditor.live().verify(scan.get(), challengeMessage: challengeMessage))
+        }
+    }
+
+    private func attempt(_ action: () throws -> Void) {
+        do { try action() } catch { stage = .failed(error.localizedDescription) }
+    }
+}
+
+private struct StartView: View {
+    let start: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Image(systemName: "checkmark.shield")
+                    .font(.system(size: 64))
+                    .foregroundStyle(.tint)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityHidden(true)
+                Text("Verify the hardware and operating system of a supported Google Pixel, running GrapheneOS or the stock OS.")
+                    .font(.headline)
+                Text("Open the Auditor app on the Pixel and choose **Auditee**. The two devices exchange data by scanning each other's QR codes.")
+                Text("The first verification pairs the devices. Later verifications confirm that it is still the same device, and that it has not been downgraded.")
+                Text("This is an unofficial app based on the GrapheneOS Auditor. It is not made or endorsed by GrapheneOS.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            .padding()
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
+        }
+        .safeAreaInset(edge: .bottom) { PrimaryButton(title: "Verify a device", action: start) }
+    }
+}
+
+private struct ChallengeView: View {
+    let message: Data
+    let scan: () -> Void
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            VStack(spacing: 24) { code.frame(minHeight: 260); instructions }
+            // Last, so that the code always fits. Large text scrolls instead.
+            HStack(spacing: 24) {
+                code
+                ScrollView { instructions }.defaultScrollAnchor(.center, for: .alignment)
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaInset(edge: .bottom) { PrimaryButton(title: "Scan the other device's QR code", action: scan) }
+    }
+
+    @ViewBuilder private var code: some View {
+        if let image = QRCode.image(challengeMessage: message) {
+            Image(decorative: image, scale: 1)
+                .interpolation(.none)
+                .resizable()
+                .aspectRatio(1, contentMode: .fit)
+                .frame(maxWidth: 480)
+                .accessibilityIgnoresInvertColors()
+                .accessibilityElement()
+                .accessibilityLabel("QR code")
+                .accessibilityAddTraits(.isImage)
+        } else {
+            ContentUnavailableView("Failed to create the QR code", systemImage: "qrcode")
+        }
+    }
+
+    private var instructions: some View {
+        Text("Scan this QR code with the other device. It will then show a QR code of its own for you to scan.")
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: 480)
+    }
+}
+
+private struct ReportView: View {
+    let report: Report
+
+    var body: some View {
+        List {
+            Section {
+                Label(
+                    report.isStrong
+                        ? "Successfully performed strong paired verification and identity confirmation."
+                        : "Successfully performed basic initial verification and pairing.",
+                    systemImage: report.isStrong ? "checkmark.shield.fill" : "link.circle.fill")
+                .font(.headline)
+                .foregroundStyle(report.isStrong ? .green : .orange)
+            }
+            ForEach(report.sections) { section in
+                Section(section.title) {
+                    ForEach(section.rows) { row in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(row.label).font(.caption).foregroundStyle(.secondary)
+                            Text(row.value).textSelection(.enabled)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct FailureView: View {
+    let message: String
+
+    var body: some View {
+        List {
+            Section {
+                Label("Error encountered verifying attestation", systemImage: "xmark.shield.fill")
+                    .font(.headline)
+                    .foregroundStyle(.red)
+                Text(message).textSelection(.enabled)
+            }
+        }
+    }
+}
+
+private struct PrimaryButton: View {
+    let title: LocalizedStringKey
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { Text(title).frame(maxWidth: .infinity) }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .frame(maxWidth: 480)
+            .padding()
+    }
+}

@@ -1,0 +1,42 @@
+# Auditor for iOS
+
+Verifies a Google Pixel running GrapheneOS or the stock OS from an iPhone. The Pixel needs the
+official [Auditor](https://github.com/GrapheneOS/Auditor) app, acting as the Auditee. This is an
+unofficial port, not made or endorsed by GrapheneOS.
+
+## Use
+
+1. In this app, tap **Verify a device**.
+2. In Auditor on the Pixel, tap **Auditee** and scan the QR code on the iPhone.
+3. On the iPhone, tap **Scan the other device's QR code** and scan the Pixel.
+
+The first run pairs the devices and gives a basic result. Later runs give a strong one: they prove it
+is the same device and that it was not downgraded.
+
+## Build
+
+Open `Auditor.xcodeproj` in Xcode 27. Under Signing & Capabilities, choose your team and replace the
+placeholder bundle identifier `com.example.auditor-ios`. Run the tests with Product > Test.
+
+## Differences from the Android app
+
+The checks follow `AttestationProtocol.java` at upstream commit `ffefdd5` (protocol versions 6 and 7).
+
+- Only the Auditor role exists. An iPhone cannot be verified, and there is no remote attestation.
+- Only StrongBox pairings with an attest key are accepted. Upstream requires those for new pairings
+  too, but still supports older ones, which this app never had.
+- Auditees running a debug build of Auditor are always rejected.
+
+As in the Android app, certificate revocation is not checked, and nothing is sent over the network.
+
+## Updating for new devices
+
+These come from upstream and need to be carried over when it changes them:
+
+- `Auditor/Verification/DeviceModel.swift`: verified boot keys, from the two StrongBox tables
+- `Auditor/Verification/VerifiedDevice.swift`: minimum versions and app signing keys
+- `Auditor/Resources`: Google's attestation roots and the compression dictionaries
+
+## License
+
+Based on GrapheneOS Auditor, see `Auditor/Resources/LICENSE-GrapheneOS-Auditor.txt`.
