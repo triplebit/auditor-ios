@@ -89,7 +89,7 @@ private struct StartView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Image(systemName: "checkmark.shield")
+                Image(systemName: "shield.pattern.checkered")
                     .font(.system(size: 64))
                     .foregroundStyle(.tint)
                     .frame(maxWidth: .infinity)
