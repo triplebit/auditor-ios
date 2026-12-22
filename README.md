@@ -25,7 +25,7 @@ bundle identifier of your own. Run the tests with Product > Test.
 
 ## Differences from the Android app
 
-The checks follow `AttestationProtocol.java` at upstream commit `ffefdd5` (protocol versions 6 and 7).
+The checks follow `AttestationProtocol.java` at upstream release `93` (protocol versions 6 and 7).
 
 - Only the Auditor role exists. An iPhone cannot be verified, and there is no remote attestation.
 - Only StrongBox pairings with an attest key are accepted. Upstream requires those for new pairings
@@ -41,6 +41,11 @@ These come from upstream and need to be carried over when it changes them:
 - `Auditor/Verification/DeviceModel.swift`: verified boot keys, from the two StrongBox tables
 - `Auditor/Verification/VerifiedDevice.swift`: minimum versions and app signing keys
 - `Auditor/Resources`: Google's attestation roots and the compression dictionaries
+
+`scripts/check-upstream.py` compares all of these with the upstream release named above, and fails
+if `AttestationProtocol.java` itself changed since its checks were last ported. It runs on every
+pull request. Renovate opens one when upstream makes a release, so a failing check on it lists what
+to carry over.
 
 ## License
 

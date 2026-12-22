@@ -1,0 +1,15 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The GrapheneOS Auditor release this app follows. scripts/check-upstream.py reads it from the same place.",
+      "managerFilePatterns": ["/^README\\.md$/"],
+      "matchStrings": ["upstream release `(?<currentValue>\\d+)`"],
+      "depNameTemplate": "GrapheneOS/Auditor",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "loose"
+    }
+  ]
+}
