@@ -21,6 +21,16 @@
 		E028B64EC0ED932C0966A09D /* Auditor.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Auditor.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		5C1E7A0B94D24F6E8A3B7D10 /* Exceptions for "Auditor" folder in "Auditor" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = E357D5D30BEE11C5AAD1729A /* Auditor */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		113573C3FECDA31B8CC13507 /* AuditorTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
@@ -29,6 +39,9 @@
 		};
 		35E58C5AB4449231AE57848D /* Auditor */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				5C1E7A0B94D24F6E8A3B7D10 /* Exceptions for "Auditor" folder in "Auditor" target */,
+			);
 			path = Auditor;
 			sourceTree = "<group>";
 		};
@@ -271,11 +284,13 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 7MWM3CRDKW;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Auditor/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Auditor;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Scans the QR code shown by the device being verified.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIRequiredDeviceCapabilities = arm64;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -314,11 +329,13 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 7MWM3CRDKW;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Auditor/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Auditor;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Scans the QR code shown by the device being verified.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIRequiredDeviceCapabilities = arm64;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
