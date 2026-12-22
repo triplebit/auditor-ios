@@ -342,6 +342,69 @@ struct ProtocolTests {
         expectFailure("Pairing data for this Auditee is missing")
     }
 
+    @Test mutating func reportsChangesSinceLastVerification() throws {
+        #expect(try run().changes == [])
+        #expect(try run().changes == [])
+
+        auditee.attestation.osPatchLevel = 202512
+        auditee.flags |= 1 << 3 // USB debugging
+        auditee.osState = Data([0, 0, 0xFD, 0x20, 4, 0xFF, 1]) // USB port on, no user count, OEM unlocking
+        #expect(try run().changes == [
+            .init(label: "Pinned OS patch level", value: "2025-11 → 2025-12"),
+            .init(label: "Android Debug Bridge enabled", value: "no → yes"),
+            .init(label: "OEM unlocking allowed", value: "no → yes"),
+            .init(label: "USB-C port security mode", value: "Charging-only when locked, except before first unlock → On"),
+            .init(label: "User count", value: "2 → not reported"),
+        ])
+        #expect(try run().changes == [])
+
+        // A rejected verification must not become the state to compare with.
+        auditee.flags &= ~(1 << 3)
+        expectFailure("signature verification failed", signWith: .init())
+        #expect(try run().changes.map(\.value) == ["yes → no"])
+    }
+
+    /// Pairings stored by the first version of the app have no OS state.
+    @Test mutating func keepsPairingsWithoutRecordedState() throws {
+        try run()
+        var store = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: auditor.storeURL)) as? [String: Any])
+        var pairings = try #require(store["pairings"] as? [String: [String: Any]])
+        for key in pairings.keys { #expect(pairings[key]?.removeValue(forKey: "osState") != nil) }
+        store["pairings"] = pairings
+        try JSONSerialization.data(withJSONObject: store).write(to: auditor.storeURL)
+
+        let report = try run()
+        #expect(report.isStrong)
+        #expect(report.changes == [])
+        #expect(try run().changes == [])
+    }
+
+    @Test mutating func listsPairedDevices() throws {
+        #expect(try auditor.pairedDevices().isEmpty)
+        let grapheneOS = try run()
+        let first = auditee
+        auditee = auditee.unpaired(persistentKey: .init())
+        auditee.attestation.bootKey = "ACB5A4DD184E2C44CFA6A53D2D5C5E8674C9498A59F8AE8019942AC1FCEB1E6C"
+        auditee.attestation.bootState = 0
+        try run(at: now + 10)
+        func os(_ device: PairedDevice) -> String? { device.rows.first { $0.label == "OS" }?.value }
+        #expect(try auditor.pairedDevices().map(os) == ["Stock", "GrapheneOS"])
+
+        // Verifying again moves a device up and updates its record.
+        auditee = first
+        auditee.attestation.osPatchLevel = 202512
+        try run(at: now + 20)
+        let devices = try auditor.pairedDevices()
+        #expect(devices.map(os) == ["GrapheneOS", "Stock"])
+        #expect(devices[0].name == "Google Pixel 9")
+        #expect(devices[0].rows.contains(.init(label: "OS patch level", value: "2025-12")))
+        #expect(devices[0].rows.last?.value
+            == value("Pairing identity (hash of pinned hardware-backed key)", in: grapheneOS))
+
+        try auditor.clearPairings()
+        #expect(try auditor.pairedDevices().isEmpty)
+    }
+
     @Test mutating func keepsDamagedPairingsUntilCleared() throws {
         try run()
         try Data("{".utf8).write(to: auditor.storeURL)

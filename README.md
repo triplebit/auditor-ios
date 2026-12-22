@@ -13,10 +13,15 @@ unofficial port, not made or endorsed by GrapheneOS.
 The first run pairs the devices and gives a basic result. Later runs give a strong one: they prove it
 is the same device and that it was not downgraded.
 
+If something changed since the last verification, such as an OS update or USB debugging being turned
+on, a strong result lists it first. These changes do not make a verification fail.
+
+The menu lists the paired devices, with what each proved when it was last verified.
+
 ## Build
 
-Open `Auditor.xcodeproj` in Xcode 27. Under Signing & Capabilities, choose your team and replace the
-placeholder bundle identifier `com.example.auditor-ios`. Run the tests with Product > Test.
+Open `Auditor.xcodeproj` in Xcode 27. Under Signing & Capabilities, choose your team and a
+bundle identifier of your own. Run the tests with Product > Test.
 
 ## Differences from the Android app
 

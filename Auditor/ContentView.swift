@@ -12,6 +12,7 @@ struct ContentView: View {
     @State private var stage = Stage.start
     @State private var isScanning = false
     @State private var isConfirmingClear = false
+    @State private var pairedDevices: [PairedDevice]?
 
     var body: some View {
         NavigationStack {
@@ -25,10 +26,14 @@ struct ContentView: View {
             }
             .navigationTitle("Auditor")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(item: $pairedDevices) { PairedDevicesView(devices: $0) }
             .toolbar {
                 if case .start = stage {
                     ToolbarItem(placement: .primaryAction) {
                         Menu("More", systemImage: "ellipsis") {
+                            Button("Paired devices") {
+                                attempt { pairedDevices = try Auditor.live().pairedDevices() }
+                            }
                             Link("Help", destination: URL(string: "https://attestation.app/tutorial")!)
                             Button("Clear Auditor pairings", role: .destructive) { isConfirmingClear = true }
                         }
@@ -125,15 +130,17 @@ private struct ChallengeView: View {
 
     @ViewBuilder private var code: some View {
         if let image = QRCode.image(challengeMessage: message) {
-            Image(decorative: image, scale: 1)
-                .interpolation(.none)
-                .resizable()
-                .aspectRatio(1, contentMode: .fit)
-                .frame(maxWidth: 480)
-                .accessibilityIgnoresInvertColors()
-                .accessibilityElement()
-                .accessibilityLabel("QR code")
-                .accessibilityAddTraits(.isImage)
+            // Tapping the code continues, like in the Android app.
+            Button(action: scan) {
+                Image(image, scale: 1, label: Text("QR code"))
+                    .interpolation(.none)
+                    .resizable()
+                    .aspectRatio(1, contentMode: .fit)
+                    .frame(maxWidth: 480)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIgnoresInvertColors()
+            .accessibilityHint("Scans the other device's QR code")
         } else {
             ContentUnavailableView("Failed to create the QR code", systemImage: "qrcode")
         }
@@ -161,18 +168,57 @@ private struct ReportView: View {
                 .font(.headline)
                 .foregroundStyle(report.isStrong ? .green : .orange)
             }
+            if !report.changes.isEmpty {
+                Section("Since the last verification") {
+                    ForEach(report.changes) { RowView(row: $0).bold() }
+                }
+            }
             ForEach(report.sections) { section in
                 Section(section.title) {
-                    ForEach(section.rows) { row in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(row.label).font(.caption).foregroundStyle(.secondary)
-                            Text(row.value).textSelection(.enabled)
-                        }
-                        .accessibilityElement(children: .combine)
-                    }
+                    ForEach(section.rows) { RowView(row: $0) }
                 }
             }
         }
+    }
+}
+
+private struct RowView: View {
+    let row: Report.Row
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(row.label).font(.caption).foregroundStyle(.secondary)
+            Text(row.value).textSelection(.enabled)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct PairedDevicesView: View {
+    let devices: [PairedDevice]
+
+    var body: some View {
+        List {
+            if !devices.isEmpty {
+                Section {
+                    Text("This is what each device proved when it was last verified. It may have changed since. Verify it again to find out.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            ForEach(devices) { device in
+                Section(device.name) {
+                    ForEach(device.rows) { RowView(row: $0) }
+                }
+            }
+        }
+        .overlay {
+            if devices.isEmpty {
+                ContentUnavailableView(
+                    "No paired devices", systemImage: "link",
+                    description: Text("Devices appear here after their first verification."))
+            }
+        }
+        .navigationTitle("Paired devices")
     }
 }
 

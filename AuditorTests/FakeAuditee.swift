@@ -56,7 +56,7 @@ struct FakeAuditee {
     let root: Data
     let intermediateKey = P256.Signing.PrivateKey()
     let attestKey = P256.Signing.PrivateKey()
-    let persistentKey = P256.Signing.PrivateKey()
+    var persistentKey = P256.Signing.PrivateKey()
 
     var attestation = Attestation()
     var protocolVersion: UInt8 = 7
@@ -75,8 +75,9 @@ struct FakeAuditee {
     }
 
     /// The same device after clearing its Auditee pairings.
-    func unpaired() -> FakeAuditee {
+    func unpaired(persistentKey: P256.Signing.PrivateKey? = nil) -> FakeAuditee {
         var copy = self
+        copy.persistentKey = persistentKey ?? copy.persistentKey
         copy.persistentCertificate = nil
         return copy
     }

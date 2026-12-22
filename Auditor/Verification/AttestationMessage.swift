@@ -88,8 +88,8 @@ struct AttestationMessage {
 }
 
 /// Settings reported by the OS, which is itself verified but could have been exploited since boot.
-struct OSState {
-    struct Flags: OptionSet {
+struct OSState: Codable {
+    struct Flags: OptionSet, Codable {
         let rawValue: UInt32
         static let userProfileSecure = Flags(rawValue: 1 << 0)
         static let accessibility = Flags(rawValue: 1 << 1)

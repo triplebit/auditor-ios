@@ -7,6 +7,9 @@ struct DeviceModel {
 
     var hasPogoPins: Bool { name == "Google Pixel Tablet" }
 
+    /// For looking up a key that was already verified together with its boot state.
+    static func withBootKey(_ key: String) -> DeviceModel? { grapheneOS[key] ?? stock[key] }
+
     /// GrapheneOS boots in the "self signed" state, using its own verified boot key.
     static let grapheneOS: [String: DeviceModel] = [
         "F0A890375D1405E62EBFD87E8D3F475F948EF031BBF9DDD516D5F600A23677E8": DeviceModel(name: "Google Pixel 6", os: "GrapheneOS", minimumVersion: 100),

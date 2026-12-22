@@ -22,6 +22,17 @@ struct Auditor {
         var vendorPatchLevel: Int
         var bootPatchLevel: Int
         var appVersion: Int
+        /// Only kept to show what changed. Missing from pairings made before this was recorded.
+        var osState: OSState?
+
+        var stateRows: [Report.Row]? {
+            osState.map {
+                Report.stateRows(
+                    osVersion: osVersion, osPatchLevel: osPatchLevel, vendorPatchLevel: vendorPatchLevel,
+                    bootPatchLevel: bootPatchLevel, appVersion: appVersion, appVariant: appVariant,
+                    hasPogoPins: DeviceModel.withBootKey(verifiedBootKey)?.hasPogoPins ?? false, osState: $0)
+            }
+        }
     }
 
     let storeURL: URL
@@ -68,6 +79,7 @@ struct Auditor {
             pairing.vendorPatchLevel = device.vendorPatchLevel
             pairing.bootPatchLevel = device.bootPatchLevel
             pairing.appVersion = device.appVersion
+            pairing.osState = message.osState
             pairing.lastVerified = now
             store.pairings[identity] = pairing
         } else {
@@ -77,13 +89,28 @@ struct Auditor {
                 appVariant: device.appVariant, firstVerified: now, lastVerified: now,
                 osVersion: device.osVersion, osPatchLevel: device.osPatchLevel,
                 vendorPatchLevel: device.vendorPatchLevel, bootPatchLevel: device.bootPatchLevel,
-                appVersion: device.appVersion)
+                appVersion: device.appVersion, osState: message.osState)
         }
         try save(store)
 
         return Report(
             identity: identity, device: device, osState: message.osState,
-            history: isPaired ? pairing.map { ($0.firstVerified, $0.lastVerified) } : nil)
+            history: isPaired ? pairing.map { ($0.firstVerified, $0.lastVerified, $0.stateRows) } : nil)
+    }
+
+    /// The pairings, most recently verified first.
+    func pairedDevices() throws -> [PairedDevice] {
+        try load().pairings.sorted { $0.value.lastVerified > $1.value.lastVerified }.map { identity, pairing in
+            let model = DeviceModel.withBootKey(pairing.verifiedBootKey)
+            return PairedDevice(id: identity, name: model?.name ?? "Unknown device", rows: [
+                Report.Row(label: "OS", value: model?.os ?? "Unknown"),
+                Report.Row(label: "OS version", value: Report.osVersionText(pairing.osVersion)),
+                Report.Row(label: "OS patch level", value: Report.patchLevel(pairing.osPatchLevel)),
+                Report.Row(label: "First verified", value: Report.dateText(pairing.firstVerified)),
+                Report.Row(label: "Last verified", value: Report.dateText(pairing.lastVerified)),
+                Report.Row(label: "Pairing identity", value: Report.identityText(identity)),
+            ])
+        }
     }
 
     func clearPairings() throws {
